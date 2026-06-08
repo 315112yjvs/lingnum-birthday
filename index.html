@@ -434,20 +434,61 @@ function stageLabel(i, total) {
   return STAGES[i] || '──';
 }
 
-var LUCKY = {
-  A: {
-    phone4: ['1419','1941','3491','4139','9413','3419'],
-    plate4: ['1349','1394','4193','9134','3941','4931'],
-    door2:  ['14','19','41','13','34','43','91','94','39','49'],
-    pass6:  ['134913','194139','391349','941349','319413','493141'],
-  },
-  B: {
-    phone4: ['2678','8267','7826','6782','2876','8726'],
-    plate4: ['2678','8267','7628','2687','6287','7826'],
-    door2:  ['26','28','67','76','82','87','62','78','27','68'],
-    pass6:  ['267826','728267','268726','782678','876287','628762'],
-  },
-};
+function buildLucky(dominant) {
+  var ANTIDOTE = { '禍害':'生氣', '六煞':'延年', '絕命':'天醫', '五鬼':'生氣', '伏位':'生氣' };
+  var baseType = ANTIDOTE[dominant] || dominant;
+
+  // positive-pair transition map: starting digit → list of positive pairs
+  var POS = ['生氣','天醫','延年','伏位'];
+  var trans = {};
+  for (var d = 0; d <= 9; d++) {
+    var ds = String(d);
+    trans[ds] = Object.keys(PAIR_MAP).filter(function(p) {
+      return p[0] === ds && POS.indexOf(PAIR_MAP[p]) !== -1;
+    });
+  }
+
+  var basePairs = Object.keys(PAIR_MAP).filter(function(p) { return PAIR_MAP[p] === baseType; });
+
+  // 4-digit: basePair + 2 more positive pairs
+  var results4 = [];
+  basePairs.forEach(function(p1) {
+    trans[p1[1]].forEach(function(p2) {
+      trans[p2[1]].forEach(function(p3) {
+        var num = p1[0] + p1[1] + p2[1] + p3[1];
+        var score = [p1,p2,p3].filter(function(p){ return PAIR_MAP[p] === baseType; }).length;
+        results4.push({ num: num, score: score });
+      });
+    });
+  });
+  results4.sort(function(a,b){ return b.score - a.score || a.num.localeCompare(b.num); });
+  var seen4 = {}, all4 = [];
+  results4.forEach(function(r){ if(!seen4[r.num]){ seen4[r.num]=true; all4.push(r.num); } });
+
+  var phone4 = all4.slice(0,6);
+  var plate4 = all4.length >= 12 ? all4.slice(6,12) : all4.slice(0,6);
+
+  // 6-digit: basePair + 4 more positive pairs
+  var results6 = [];
+  basePairs.forEach(function(p1) {
+    trans[p1[1]].forEach(function(p2) {
+      trans[p2[1]].forEach(function(p3) {
+        trans[p3[1]].forEach(function(p4) {
+          trans[p4[1]].forEach(function(p5) {
+            var num = p1[0]+p1[1]+p2[1]+p3[1]+p4[1]+p5[1];
+            var score = [p1,p2,p3,p4,p5].filter(function(p){ return PAIR_MAP[p]===baseType; }).length;
+            results6.push({ num: num, score: score });
+          });
+        });
+      });
+    });
+  });
+  results6.sort(function(a,b){ return b.score - a.score || a.num.localeCompare(b.num); });
+  var seen6 = {}, pass6 = [];
+  results6.forEach(function(r){ if(!seen6[r.num] && pass6.length<6){ seen6[r.num]=true; pass6.push(r.num); } });
+
+  return { phone4: phone4, plate4: plate4, door2: basePairs, pass6: pass6, baseType: baseType };
+}
 
 var BAD_PAIRS = {
   '禍害': ['17','71','89','98','46','64','23','32'],
@@ -456,15 +497,6 @@ var BAD_PAIRS = {
   '絕命': ['12','21','96','69','84','48','73','37'],
 };
 
-function detectGroup(pairs) {
-  var a = 0, b = 0;
-  var ga = new Set(['1','3','4','9']), gb = new Set(['2','6','7','8']);
-  pairs.forEach(function(p) {
-    if (ga.has(p[0]) && ga.has(p[1])) a++;
-    else if (gb.has(p[0]) && gb.has(p[1])) b++;
-  });
-  return a >= b ? 'A' : 'B';
-}
 
 // ── Shared: build realSeq from pairs ─────────────────────────
 function buildSeq(pairs) {
@@ -538,12 +570,13 @@ function renderLife(pfx, realSeq, total) {
   document.getElementById(pfx + 'life').innerHTML = html;
 }
 
-function renderLucky(pfx, lucky, dominant, namesCount, group) {
-  var groupLabel = group === 'A' ? '東四命 — 核心數字 1 · 3 · 4 · 9' : '西四命 — 核心數字 2 · 6 · 7 · 8';
-  var BAD_ANTIDOTE = { '禍害':'生氣', '六煞':'延年', '絕命':'天醫', '五鬼':'生氣 + 天醫 + 延年' };
-  var tip = BAD_ANTIDOTE[dominant]
-    ? '你帶有「' + dominant + '」能量，優先在新號碼中加入「' + BAD_ANTIDOTE[dominant] + '」配對進行化解。'
-    : '你屬於「' + dominant + '」，選用以下數字可持續強化正向磁場。';
+function renderLucky(pfx, lucky, dominant, namesCount) {
+  var baseType = lucky.baseType;
+  var isAntidote = baseType !== dominant;
+  var BAD_ANTIDOTE = { '禍害':'生氣', '六煞':'延年', '絕命':'天醫', '五鬼':'生氣', '伏位':'生氣' };
+  var tip = isAntidote
+    ? '你帶有「' + dominant + '」能量，以下數字以「' + baseType + '」配對為核心，優先加入新號碼中進行化解。'
+    : '你屬於「' + dominant + '」，以下數字由你的核心配對鏈式組合而成，可持續強化正向磁場。';
 
   function scene(icon, title, nums) {
     var s = '<div class="scenario-card"><div class="s-icon">' + icon + '</div><div class="s-title">' + title + '</div><div class="s-nums">';
@@ -551,13 +584,14 @@ function renderLucky(pfx, lucky, dominant, namesCount, group) {
     return s + '</div></div>';
   }
 
-  var html = '<div class="group-badge">✦ ' + groupLabel + '</div>';
+  var pairList = lucky.door2.join('、');
+  var html = '<div class="group-badge">✦ ' + baseType + ' 核心配對：' + pairList + '</div>';
   html += '<div class="scenario-grid">';
   html += scene('📱', '手機尾 4 碼', lucky.phone4);
   html += scene('🚗', '車牌數字',    lucky.plate4);
   html += scene('🏠', '住址門牌號',  lucky.door2.slice(0,6).map(function(n){ return n+'號'; }));
   html += scene('🔑', '6 位數字密碼', lucky.pass6.slice(0,4));
-  html += '</div><div class="tip">💡 ' + tip + '<br>相鄰數字都來自同一組時，所有配對自動為吉數（生氣 / 天醫 / 延年 / 伏位）。</div>';
+  html += '</div><div class="tip">💡 ' + tip + '</div>';
 
   document.getElementById(pfx + 'lucky').innerHTML = html;
 }
@@ -613,14 +647,13 @@ function doCalcBD() {
   if (!pairs.length) { alert('計算失敗，請確認輸入'); return; }
 
   var r = buildSeq(pairs);
-  var group = detectGroup(pairs);
 
   document.getElementById('bd-seq-label').textContent = '數字序列：' + numStr;
   renderPairs('bd-', r.realSeq);
   renderStats('bd-', r.sorted, r.namesCount, r.totalNames);
   renderDominant('bd-', r.dominant);
   renderLife('bd-', r.realSeq, pairs.length);
-  renderLucky('bd-', LUCKY[group], r.dominant, r.namesCount, group);
+  renderLucky('bd-', buildLucky(r.dominant), r.dominant, r.namesCount);
   renderAvoid('bd-', r.namesCount, '生日');
 
   var res = document.getElementById('bd-results');
@@ -645,7 +678,6 @@ function doCalcID() {
   if (!personalPairs.length) { alert('計算失敗'); return; }
 
   var rp = buildSeq(personalPairs);
-  var group = detectGroup(personalPairs);
 
   // Show conversion badge
   var letter = raw[0];
@@ -665,7 +697,7 @@ function doCalcID() {
   document.getElementById('id-life-label').textContent = '完整數字序列：' + fullNum;
   renderLife('id-', rl.realSeq, lifePairs.length);
 
-  renderLucky('id-', LUCKY[group], rp.dominant, rp.namesCount, group);
+  renderLucky('id-', buildLucky(rp.dominant), rp.dominant, rp.namesCount);
   renderAvoid('id-', rp.namesCount, '身分證');
 
   var res = document.getElementById('id-results');
