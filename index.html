@@ -188,6 +188,20 @@ select option { background: #1a1a2e; }
 }
 .convert-badge span { color:#d4a855; font-family:monospace; letter-spacing:0.06em; }
 
+/* ── Score gauge ── */
+.score-box {
+  display:flex; align-items:center; gap:18px;
+  background:rgba(212,168,85,0.05); border:1px solid rgba(212,168,85,0.2);
+  border-radius:14px; padding:18px 20px; margin-bottom:14px;
+}
+.score-num { font-size:2.8em; font-weight:bold; font-family:monospace; line-height:1; letter-spacing:0.02em; }
+.score-num small { font-size:0.4em; color:#666; font-weight:normal; }
+.score-meta { flex:1; }
+.score-grade { font-size:1.05em; font-weight:bold; margin-bottom:6px; letter-spacing:0.06em; }
+.score-track { background:rgba(255,255,255,0.08); border-radius:5px; height:9px; overflow:hidden; margin-bottom:6px; }
+.score-bar { height:100%; border-radius:5px; transition:width 0.7s ease; }
+.score-desc { font-size:0.8em; color:#999; line-height:1.6; }
+
 .hidden { display:none; }
 
 footer { text-align:center; color:#333; font-size:0.77em; padding:28px 0 12px; }
@@ -298,6 +312,37 @@ footer { text-align:center; color:#333; font-size:0.77em; padding:28px 0 12px; }
   </div>
 </div>
 
+<!-- ③ 手機號碼 / 任意數字輸入 -->
+<div class="card">
+  <div class="card-title">📱 手機號碼 · 任意數字評分</div>
+  <div class="id-row">
+    <input type="text" class="id-input" id="inp-num" placeholder="例：0912345678 或任意一串數字" maxlength="20"
+      inputmode="numeric" onkeydown="if(event.keyCode==13)doCalcNum()">
+    <button class="btn-calc-sm" onclick="doCalcNum()">評分</button>
+  </div>
+  <p class="hint">輸入手機號碼、車牌、密碼等任意數字，自動給出 0～10 分能量評分（非數字會自動略過）</p>
+</div>
+
+<!-- 數字評分結果 -->
+<div id="num-results" class="hidden">
+  <div class="section-divider">數字能量評分</div>
+  <div class="card">
+    <div class="card-title">⭐ 綜合評分（滿分 10 分）</div>
+    <div id="num-score"></div>
+    <div id="num-seq-label" style="font-size:0.78em;color:#444;margin:4px 0 12px;"></div>
+    <div class="pairs-row" id="num-pairs"></div>
+    <div id="num-stats"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">★ 主命靈數</div>
+    <div id="num-dominant"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">◇ 建議避開 · 化解口訣</div>
+    <div id="num-avoid"></div>
+  </div>
+</div>
+
 <footer>知識來源：神仙補習班「東方靈數」／本工具僅供參考娛樂</footer>
 </div>
 
@@ -314,6 +359,8 @@ footer { text-align:center; color:#333; font-size:0.77em; padding:28px 0 12px; }
     var o = document.createElement('option');
     o.value = i; o.textContent = i + ' 日'; dSel.appendChild(o);
   }
+  // 西元年上限動態抓當年，避免逐年寫死
+  document.getElementById('inp-year').max = new Date().getFullYear();
 })();
 
 // ── Letter → 2-digit number ───────────────────────────────────
@@ -640,7 +687,8 @@ function doCalcBD() {
 
   if (!yearVal || !monthVal || !dayVal) { alert('請填寫完整的出生年月日'); return; }
   var y = parseInt(yearVal);
-  if (isNaN(y) || y < 1900 || y > 2025) { alert('請輸入合理的西元年份（1900～2025）'); return; }
+  var maxY = new Date().getFullYear();
+  if (isNaN(y) || y < 1900 || y > maxY) { alert('請輸入合理的西元年份（1900～' + maxY + '）'); return; }
 
   var numStr = String(y) + String(parseInt(monthVal)).padStart(2,'0') + String(parseInt(dayVal)).padStart(2,'0');
   var pairs = calculate(numStr);
@@ -701,6 +749,65 @@ function doCalcID() {
   renderAvoid('id-', rp.namesCount, '身分證');
 
   var res = document.getElementById('id-results');
+  res.classList.remove('hidden');
+  setTimeout(function() { res.scrollIntoView({ behavior:'smooth', block:'start' }); }, 50);
+}
+
+// ── 數字評分 ──────────────────────────────────────────────────
+// 每個靈數配對的吉凶分值（滿分 10），整串取加權平均
+var SCORE_VAL = {
+  '生氣':10, '天醫':9, '延年':8, '伏位':6,
+  '禍害':4, '六煞':3, '五鬼':2, '絕命':1,
+};
+
+function calcScore(realSeq) {
+  if (!realSeq.length) return 0;
+  var sum = 0;
+  realSeq.forEach(function(item) {
+    sum += (SCORE_VAL[item.real] != null ? SCORE_VAL[item.real] : 5);
+  });
+  return sum / realSeq.length;  // 0~10
+}
+
+function renderScore(pfx, score) {
+  var s10 = Math.round(score * 10) / 10;          // 一位小數
+  var pct = Math.max(0, Math.min(100, score * 10));
+  var grade, color, desc;
+  if (score >= 8.5)      { grade='極佳 · 旺運號碼'; color='#4CAF50'; desc='整串數字以吉星配對為主，能量流暢，非常適合長期使用。'; }
+  else if (score >= 7)   { grade='良好 · 正向磁場'; color='#81C784'; desc='吉多於凶，整體磁場正向，是不錯的選擇。'; }
+  else if (score >= 5.5) { grade='中等 · 吉凶參半'; color='#d4a855'; desc='吉凶相間，可用但建議搭配吉數配對加強。'; }
+  else if (score >= 4)   { grade='偏弱 · 建議調整'; color='#FF9800'; desc='凶星配對偏多，建議參考下方避開與化解口訣調整。'; }
+  else                   { grade='不佳 · 建議避開'; color='#F44336'; desc='凶星配對過多，能量耗損明顯，建議更換或大幅調整。'; }
+
+  document.getElementById(pfx + 'score').innerHTML =
+    '<div class="score-box">'
+    + '<div class="score-num" style="color:' + color + '">' + s10.toFixed(1) + '<small>/10</small></div>'
+    + '<div class="score-meta">'
+    +   '<div class="score-grade" style="color:' + color + '">' + grade + '</div>'
+    +   '<div class="score-track"><div class="score-bar" style="width:' + pct + '%;background:' + color + '"></div></div>'
+    +   '<div class="score-desc">' + desc + '</div>'
+    + '</div></div>';
+}
+
+function doCalcNum() {
+  var raw = document.getElementById('inp-num').value;
+  var digits = (raw.match(/\d/g) || []).join('');  // 只取數字
+  if (digits.length < 2) { alert('請至少輸入 2 位數字'); return; }
+
+  var pairs = calculate(digits);
+  if (!pairs.length) { alert('計算失敗，請確認輸入'); return; }
+
+  var r = buildSeq(pairs);
+  var score = calcScore(r.realSeq);
+
+  renderScore('num-', score);
+  document.getElementById('num-seq-label').textContent = '評分數字：' + digits;
+  renderPairs('num-', r.realSeq);
+  renderStats('num-', r.sorted, r.namesCount, r.totalNames);
+  renderDominant('num-', r.dominant);
+  renderAvoid('num-', r.namesCount, '號碼');
+
+  var res = document.getElementById('num-results');
   res.classList.remove('hidden');
   setTimeout(function() { res.scrollIntoView({ behavior:'smooth', block:'start' }); }, 50);
 }
